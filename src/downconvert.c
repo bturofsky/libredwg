@@ -518,16 +518,15 @@ downconvert_TABLE (Dwg_Object *restrict obj)
           Dwg_TableCellContent *cc;
           // the cell format first, then the explicit content overrides.
           // AcCellProperty bits: 0x4 rotation, 0x80 text height
-          table_cell_apply_format (cell, &tc->cellstyle.content_format,
-                                   tc->cellstyle.property_override_flags
-                                       | tc->cellstyle.content_format
-                                             .property_override_flags);
+          table_cell_apply_format (
+              cell, &tc->cellstyle.content_format,
+              tc->cellstyle.property_override_flags
+                  | tc->cellstyle.content_format.property_override_flags);
           if (!tc->cell_contents || !tc->num_cell_contents)
             continue;
           cc = &tc->cell_contents[0];
-          table_cell_apply_format (
-              cell, &cc->content_format,
-              cc->content_format.property_override_flags);
+          table_cell_apply_format (cell, &cc->content_format,
+                                   cc->content_format.property_override_flags);
           if (cc->type == 4 /* Block */)
             {
               cell->type = 2;
@@ -2330,33 +2329,15 @@ dwg_preR13_entity_opts (Dwg_Object *restrict obj,
             _ent->opts_r11 |= OPTS_R11_POLYLINE_HAS_FLAG;
             if (_p->has_vertex)
               _ent->flag_r11 |= FLAG_R11_HAS_ATTRIBS;
-            // num_m_verts/num_n_verts live at different offsets
-            // depending on the entity type (and PFACE calls them
-            // numverts/numfaces).  3D has neither.
-            if (obj->fixedtype == DWG_TYPE_POLYLINE_PFACE)
-              {
-                Dwg_Entity_POLYLINE_PFACE *_pf = _ent->tio.POLYLINE_PFACE;
-                if (_pf->numverts)
-                  _ent->opts_r11 |= OPTS_R11_POLYLINE_HAS_M_VERTS;
-                if (_pf->numfaces)
-                  _ent->opts_r11 |= OPTS_R11_POLYLINE_HAS_N_VERTS;
-              }
-            else if (obj->fixedtype == DWG_TYPE_POLYLINE_MESH)
-              {
-                Dwg_Entity_POLYLINE_MESH *_pm = _ent->tio.POLYLINE_MESH;
-                if (_pm->num_m_verts)
-                  _ent->opts_r11 |= OPTS_R11_POLYLINE_HAS_M_VERTS;
-                if (_pm->num_n_verts)
-                  _ent->opts_r11 |= OPTS_R11_POLYLINE_HAS_N_VERTS;
-              }
-            else if (obj->fixedtype == DWG_TYPE_POLYLINE_2D)
+            // all polylines share num_m_verts/num_n_verts (PFACE:
+            // numverts/numfaces). 3D has none.
+            if (obj->fixedtype != DWG_TYPE_POLYLINE_3D)
               {
                 if (_p->num_m_verts)
                   _ent->opts_r11 |= OPTS_R11_POLYLINE_HAS_M_VERTS;
                 if (_p->num_n_verts)
                   _ent->opts_r11 |= OPTS_R11_POLYLINE_HAS_N_VERTS;
               }
-            // POLYLINE_3D: no m/n verts
             break;
           }
         case DWG_TYPE_BLOCK:
