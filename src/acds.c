@@ -217,6 +217,47 @@ acds_assign_sab (Dwg_Data *restrict dwg, const Bit_Chain *restrict dat,
                  size, handle);
       num++;
     }
+  // spacefit: second chance — attach orphan ASM_DATA records to ACIS
+  // entities that were left without a body. Upstream keeps such records
+  // only for write-back, losing the geometry in converters.
+  for (i = 0; i < acds->num_records; i++)
+    {
+      Dwg_AcDs_Record *r = &acds->records[i];
+      Dwg_Object *o2;
+      BITCODE_BL k;
+      Dwg_Object *victim = NULL;
+      if (r->schidx != ACDS_SCHEMA_ASM_DATA || !r->data || !r->size)
+        continue;
+      o2 = dwg_resolve_handle (dwg, r->handle);
+      if (o2 && o2->supertype == DWG_SUPERTYPE_ENTITY
+          && dwg_obj_is_3dsolid (o2))
+        continue; // would have been assigned in the main loop
+      for (k = 0; k < dwg->num_objects; k++)
+        {
+          Dwg_Object *cand = &dwg->object[k];
+          Dwg_Entity__3DSOLID *sol;
+          if (cand->supertype != DWG_SUPERTYPE_ENTITY
+              || !dwg_obj_is_3dsolid (cand))
+            continue;
+          sol = cand->tio.entity->tio._3DSOLID;
+          if (sol && !sol->acis_data)
+            {
+              victim = cand;
+              break;
+            }
+        }
+      if (victim && !dwg_obj_set_sab (victim, r->data,
+                                      (BITCODE_BL)r->size))
+        {
+          LOG_WARN ("AcDs: attached orphan record " FORMAT_RLL
+                    " (%u bytes) to %s #%u\n",
+                    r->handle, (unsigned)r->size, victim->name,
+                    victim->index);
+          r->data = NULL; // consumed; do not also write back
+          r->size = 0;
+          num++;
+        }
+    }
   LOG_TRACE ("AcDs: %u SAB data of %u ACIS entities\n", num, num_solids);
 }
 
