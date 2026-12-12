@@ -2539,10 +2539,11 @@ dwg_convert_SAB_to_SAT1 (Dwg_Entity_3DSOLID *restrict _obj)
     _obj->sab_size = _obj->block_size[0];
   // end = &p[_obj->sab_size];
 
-  if (!_obj->acis_data || _obj->sab_size < sizeof ("ACIS BinaryFile") - 1
-      || memcmp (_obj->acis_data, "ACIS BinaryFile", 15))
+  if (!_obj->acis_data || _obj->sab_size < 15
+      || (memcmp (_obj->acis_data, "ACIS BinaryFile", 15)
+          && memcmp (_obj->acis_data, "ASM BinaryFile", 14)))
     {
-      LOG_ERROR ("acis_data is not a SAB 2 'ACIS BinaryFile'");
+      LOG_ERROR ("acis_data is not a SAB 2 'ACIS/ASM BinaryFile'");
       _obj->num_blocks = 0;
       _obj->encr_sat_data[0] = NULL;
       return 1;
@@ -3073,17 +3074,9 @@ dxf_3dsolid (Bit_Chain *restrict dat, const Dwg_Object *restrict obj,
   COMMON_ENTITY_HANDLE_DATA; // dummy
   if (dwg_obj_get_sab (obj, NULL, NULL))
     {
-      // since r2013 the SAB data is in the ACDSDATA section, with this handle
-      if (dat->version >= R_2013)
-        return error;
-      // the ASM SAB cannot be converted to the SAT of the older versions
-      if (_obj->sab_size >= 4 && !memcmp (_obj->acis_data, "ASM ", 4))
-        {
-          LOG_WARN ("%s.acis_data not written, the ASM SAB cannot be "
-                    "converted to SAT",
-                    obj->name);
-          return error;
-        }
+      // spacefit: always emit the ACIS body as downconverted SAT text.
+      // upstream dropped bodies for target >= R2013 (relying on the DWG-only
+      // AcDs section) and skipped "ASM "-prefixed SABs entirely.
     }
   FIELD_B0 (acis_empty, 290);
   if (!FIELD_VALUE (acis_empty))
@@ -3095,35 +3088,25 @@ dxf_3dsolid (Bit_Chain *restrict dat, const Dwg_Object *restrict obj,
           LOG_TRACE ("Convert SAB ACIS BinaryFile v2 to encrypted SAT v1\n");
           error |= dwg_convert_SAB_to_SAT1 (_obj);
 
-          for (i = 0; i < FIELD_VALUE (num_blocks); i++)
-            {
-              // here idx is just local, always starting at 0. ignored
-              int idx = 0;
-              BITCODE_BL len = FIELD_VALUE (block_size[i]);
-              char *ptr;
-              if ((BITCODE_BLd)len < 0)
-                {
-                  LOG_ERROR ("Invalid %s.block_size[%u] " FORMAT_BL, obj->name,
-                             (unsigned)i, len);
-                  return DWG_ERR_VALUEOUTOFBOUNDS;
-                }
-              ptr = dwg_encrypt_SAT1 (
-                  len, (BITCODE_RC *)_obj->encr_sat_data[i], &idx);
-
-              free (_obj->encr_sat_data[i]);
-              _obj->encr_sat_data[i] = ptr;
-            }
+          // spacefit: the converted SAT text is plain; DXF requires plain
+          // text, so no dwg_encrypt_SAT1 pass here (upstream re-encrypted).
           _obj->version = 1; // conversion complete
         }
       FIELD_BS (version, 70); // always 1
       for (i = 0; i < FIELD_VALUE (num_blocks); i++)
         {
           char *s = FIELD_VALUE (encr_sat_data[i]);
-          // FIXME
-          // only DXF 1, always keep len <255
-          // int len = _obj->_dxf_sab_converted ? FIELD_VALUE (block_size[i]) :
-          // strlen (s);
           int len = FIELD_VALUE (block_size[i]);
+          // spacefit: DWG-decoded legacy blocks carry SAT1-"encrypted" text
+          // (self-inverse transform, c > 32 -> 159 - c). DXF needs plain
+          // SAT, so decrypt in place. Converted SAB blocks are plain already.
+          if (!_obj->_dxf_sab_converted && s && len > 0)
+            {
+              BITCODE_BL j;
+              for (j = 0; j < (BITCODE_BL)len; j++)
+                if ((BITCODE_RC)s[j] > 32)
+                  s[j] = (char)(159 - (BITCODE_RC)s[j]);
+            }
           while (len > 0)
             {
               char *n = strchr (s, '\n');
